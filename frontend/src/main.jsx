@@ -1,35 +1,885 @@
-import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import{Search,MapPin,CalendarDays,Clock,ArrowRight,Heart,ShieldCheck,Menu,X,Check,Stethoscope,ChevronDown,CalendarCheck}from'lucide-react';import'./style.css';import'./polish.css';
-const doctors=[['Dr. Ananya Rao','Cardiologist','12 years experience',800,'4.9',128,'Indiranagar, Bengaluru','photo-1559839734-2b71ea197ec2','Thoughtful, patient-first heart health and preventive cardiology.'],['Dr. Rohan Mehta','Dermatologist','9 years experience',600,'4.8',96,'Koramangala, Bengaluru','photo-1612349317150-e413f6a5b16d','Evidence-based, personalized care to help you feel confident in your skin.'],['Dr. Priya Nair','Pediatrician','15 years experience',700,'5.0',214,'Jayanagar, Bengaluru','photo-1594824476967-48c8b964273f','Making every visit comfortable for children and reassuring for parents.'],['Dr. Arjun Kapoor','Orthopedic','11 years experience',900,'4.9',156,'Whitefield, Bengaluru','photo-1622253692010-333f2da6031d','Modern orthopedics focused on helping you get back to what you love.']].map((d,i)=>({id:i+1,name:d[0],spec:d[1],exp:d[2],fee:d[3],rating:d[4],reviews:d[5],loc:d[6],img:d[7],about:d[8]}));const specs=['All specialties','Cardiologist','Dermatologist','Pediatrician','Orthopedic'],slots=['09:00 AM','10:30 AM','12:00 PM','02:00 PM','03:30 PM','05:00 PM'];const photo=(src,w,h)=>src&&src.startsWith('/uploads/')?`http://localhost:8080${src}`:src&&(src.startsWith('https://')||src.startsWith('http://'))?src:`https://images.unsplash.com/${src||'photo-1559839734-2b71ea197ec2'}?auto=format&fit=crop&w=${w}&h=${h}&q=80`;
-function App(){const [page,P]=useState('home'),[query,Q]=useState(''),[spec,S]=useState(specs[0]),[doctorList,SetDoctors]=useState(doctors),[doc,D]=useState(doctors[0]),[modal,M]=useState(''),[date,Dt]=useState(''),[slot,Sl]=useState(''),[reason,R]=useState(''),[toast,T]=useState(''),[signed,Sign]=useState(!!localStorage.getItem('mb-token')),[token,Token]=useState(()=>localStorage.getItem('mb-token')||''),[userName,UserName]=useState(()=>localStorage.getItem('mb-name')||'there'),[role,Role]=useState(()=>localStorage.getItem('mb-role')||'PATIENT'),[register,Register]=useState(false),[authError,AuthError]=useState(''),[photoPreview,PhotoPreview]=useState(''),[mobile,Mobile]=useState(false),[appts,A]=useState(()=>JSON.parse(localStorage.getItem('mb-appts')||'[]'));useEffect(()=>localStorage.setItem('mb-appts',JSON.stringify(appts)),[appts]);useEffect(()=>{let live=true;fetch('http://localhost:8080/api/doctors').then(r=>r.ok?r.json():[]).then(rows=>{if(!live||!rows.length)return;SetDoctors(rows.map(d=>({id:d.id,name:d.name,spec:d.specialty,exp:d.experience,fee:d.fee,rating:d.rating,reviews:d.reviews,loc:d.location,img:d.image,about:d.about}))) }).catch(()=>{});return()=>{live=false}},[]);useEffect(()=>{if(!token)return;let live=true;fetch('http://localhost:8080/api/appointments/my',{headers:{Authorization:`Bearer ${token}`}}).then(r=>r.ok?r.json():null).then(rows=>{if(!live||rows===null)return;A(rows.map(a=>({id:a.id,doctor:a.doctorName,spec:a.specialty,date:a.appointmentDate,time:a.appointmentTime,fee:a.fee,status:a.status[0]+a.status.slice(1).toLowerCase(),reason:a.reason}))) }).catch(()=>{});return()=>{live=false}},[token]);function msg(x){T(x);setTimeout(()=>T(''),2800)}function logout(){localStorage.removeItem('mb-token');localStorage.removeItem('mb-name');localStorage.removeItem('mb-role');localStorage.removeItem('mb-appts');Token('');UserName('there');Role('PATIENT');Sign(false);A([]);M('');P('home');msg('You are signed out')}async function addDoctor(e){e.preventDefault();const form=e.currentTarget;const f=new FormData(form);let image='';try{const file=f.get('image');if(file&&file.size){const uploadForm=new FormData();uploadForm.append('file',file);const uploadResponse=await fetch('http://localhost:8080/api/admin/uploads',{method:'POST',headers:{Authorization:`Bearer ${token}`},body:uploadForm});const uploadData=await uploadResponse.json();if(!uploadResponse.ok)throw Error(uploadData.message||'Image upload failed');image=uploadData.url}const payload={name:f.get('name'),specialty:f.get('specialty'),experience:f.get('experience'),fee:Number(f.get('fee')),location:f.get('location'),image,about:f.get('about')};const r=await fetch('http://localhost:8080/api/admin/doctors',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.message||'Could not add doctor');SetDoctors(rows=>[...rows,{id:d.id,name:d.name,spec:d.specialty,exp:d.experience,fee:d.fee,rating:d.rating,reviews:d.reviews,loc:d.location,img:d.image,about:d.about}]);form.reset();PhotoPreview('');msg('Doctor profile added and saved to PostgreSQL')}catch(err){msg(err.message==='Failed to fetch'?'Could not reach the backend.':err.message)}}async function removeDoctor(d){if(!window.confirm(`Remove ${d.name} from the directory?`))return;try{const r=await fetch(`http://localhost:8080/api/admin/doctors/${d.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${token}`}});if(!r.ok)throw Error('Could not remove doctor');SetDoctors(rows=>rows.filter(x=>x.id!==d.id));msg('Doctor removed')}catch(err){msg(err.message==='Failed to fetch'?'Could not reach the backend.':err.message)}}let filtered=doctorList.filter(d=>(spec===specs[0]||d.spec===spec)&&(`${d.name} ${d.spec}`).toLowerCase().includes(query.toLowerCase()));async function book(e){e.preventDefault();if(!signed){M('login');return}if(!slot){msg('Choose an appointment time');return}let saved={id:Date.now(),doctor:doc.name,spec:doc.spec,date,time:slot,fee:doc.fee,status:'Confirmed',reason};try{const res=await fetch('http://localhost:8080/api/appointments',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({doctorId:doc.id,date,time:slot,reason})});const data=await res.json().catch(()=>({}));if(!res.ok){if(res.status===409){msg('That time was just booked. Please choose another.');return}if(res.status===401){Sign(false);M('login');msg('Please sign in again');return}msg(data.message||'Booking failed. Check the backend and database.');return}saved={...saved,id:data.id,status:data.status||'Confirmed'}}catch{msg('Cannot reach the backend. Start it and try again.');return}A([saved,...appts]);M('');P('appointments');Dt('');Sl('');R('');msg('Your appointment is booked!')}function grid(list){return <div className="grid">{list.map(d=><article className="doctor" key={d.id}><button className="photo" onClick={()=>{D(d);P('profile')}}><img src={photo(d.img,650,440)}/><span><ShieldCheck size={13}/> Verified profile</span></button><div className="docbody"><div className="docline"><span className="tag">{d.spec}</span><span className="rating">★ {d.rating} <small>({d.reviews})</small></span></div><button className="docname" onClick={()=>{D(d);P('profile')}}>{d.name}</button><p className="muted">{d.exp}</p><p className="muted loc"><MapPin size={14}/>{d.loc}</p><div className="docfoot"><span>Consultation <b>₹{d.fee}</b></span><button className="bookbtn" onClick={()=>{D(d);M('book')}}>Book <ArrowRight size={15}/></button></div></div></article>)}</div>}
-const footer=<footer><a className="brand" onClick={()=>P('home')}><i><Heart size={17} fill="white"/></i>meddi<span>buddy</span></a><p>Care that feels closer to home.</p><span>© 2025 MeddiBuddy · Made with care ♡</span></footer>;
-return <><header className="nav"><a className="brand" onClick={()=>P('home')}><i><Heart size={18} fill="white"/></i>meddi<span>buddy</span></a><button className="hamb" onClick={()=>Mobile(!mobile)}>{mobile?<X/>:<Menu/>}</button><nav className={mobile?'open':''}><a className={page==='home'?'active':''} onClick={()=>{P('home');Mobile(false)}}>Home</a><a onClick={()=>{P('doctors');Mobile(false)}}>Find a doctor</a><a onClick={()=>{P('appointments');Mobile(false)}}>My appointments</a>{role==='ADMIN'&&<a onClick={()=>{P('admin');Mobile(false)}}>Manage doctors</a>}<a onClick={()=>{P('about');Mobile(false)}}>About us</a></nav><div className="navright">{signed?<><button className="signin account-link" onClick={()=>M('login')}>{userName.split(' ')[0]}</button><button className="logout" onClick={logout}>Log out</button></>:<><button className="signin" onClick={()=>M('login')}>Log in</button><button className="primary small" onClick={()=>{Register(true);AuthError('');M('login')}}>Get started <ArrowRight size={15}/></button></>}</div></header>
-{page==='home'&&<main><section className="hero"><div className="herocopy"><div className="eyebrow"><b/> YOUR HEALTH, OUR PRIORITY</div><h1>Care that feels<br/>closer to <em>home.</em></h1><p className="herosub">Find trusted doctors, book appointments in minutes, and focus on what matters most — feeling better.</p><div className="actions"><button className="primary" onClick={()=>P('doctors')}>Find your doctor <ArrowRight size={17}/></button><div className="happy"><div className="faces">{doctorList.slice(0,3).map(d=><img key={d.id} src={photo(d.img,80,80)}/>)}</div><span><strong>2,400+</strong> happy patients</span></div></div><div className="trust"><ShieldCheck size={16}/> Verified doctors <i/> Flexible scheduling <i/> Secure & private</div></div><div className="heroimage"><div className="blob"/><img className="mainphoto" src="https://images.unsplash.com/photo-1551076805-e1869033e561?auto=format&fit=crop&w=1000&q=85"/><div className="float top"><i><CalendarCheck size={19}/></i><span><b>Easy booking</b><small>Just a few clicks away</small></span><Check className="check" size={17}/></div><div className="float bottom"><i className="peach"><Heart size={19} fill="currentColor"/></i><span><b>Care you can trust</b><small>Verified specialists</small></span><strong className="stars">★★★★★<small>4.9/5</small></strong></div><b className="dot d1"/><b className="dot d2"/></div></section>
-<section className="find"><div className="findlabel">✳ &nbsp; Find the right care for you</div><div className="searchbar"><label><Search/><input placeholder="Doctor name or specialty" value={query} onChange={e=>Q(e.target.value)}/></label><i/><label className="pick"><Stethoscope/><select value={spec} onChange={e=>S(e.target.value)}>{specs.map(s=><option key={s}>{s}</option>)}</select><ChevronDown size={15}/></label><button className="primary" onClick={()=>P('doctors')}>Search doctors <ArrowRight size={16}/></button></div></section>
-<section className="special"><div className="sectionhead"><div><div className="eyebrow">CARE FOR EVERY NEED</div><h2>Explore specialties</h2></div><button className="textlink" onClick={()=>P('doctors')}>View all doctors <ArrowRight size={16}/></button></div><div className="specgrid">{[['♡','Cardiology','Heart & circulation','teal','Cardiologist'],['✳','Dermatology','Skin & hair health','blue','Dermatologist'],['⌂','Pediatrics','Care for little ones','peach','Pediatrician'],['↗','Orthopedics','Bones & movement','lav','Orthopedic']].map(([icon,title,sub,col,val])=><button className="specitem" key={title} onClick={()=>{S(val);P('doctors')}}><i className={col}>{icon}</i><span><b>{title}</b><small>{sub}</small></span><ArrowRight size={16}/></button>)}</div></section>
-<section className="special docssection"><div className="sectionhead"><div><div className="eyebrow">MEET YOUR CARE TEAM</div><h2>Doctors who care</h2></div><button className="textlink" onClick={()=>P('doctors')}>Meet all doctors <ArrowRight size={16}/></button></div>{grid(doctorList.slice(0,3))}</section><section className="cta"><div className="ctai"><Heart/></div><div><h2>Your health journey starts here.</h2><p>Find a doctor who gets you. Better care is just around the corner.</p></div><button onClick={()=>P('doctors')}>Explore doctors <ArrowRight size={16}/></button><b>✳</b></section></main>}
-{page==='doctors'&&<main className="inner"><div className="eyebrow">YOUR CARE, YOUR CHOICE</div><h1>Find your doctor</h1><p className="pageintro">Browse trusted specialists and book care that fits your life.</p><div className="doctorsearch"><label><Search/><input placeholder="Search by name or specialty" value={query} onChange={e=>Q(e.target.value)}/></label><select value={spec} onChange={e=>S(e.target.value)}>{specs.map(s=><option key={s}>{s}</option>)}</select></div>{filtered.length?grid(filtered):<div className="empty"><Search/><h3>No doctors found</h3><p>Try another name or specialty.</p></div>}</main>}
-{page==='profile'&&<main className="inner"><button className="back" onClick={()=>P('doctors')}>← All doctors</button><div className="profile"><img src={photo(doc.img,500,540)}/><div><span className="tag">{doc.spec}</span><h1>{doc.name}</h1><p className="muted">{doc.exp} · <span className="rating">★ {doc.rating}</span> ({doc.reviews} reviews)</p><p>{doc.about}</p><p className="muted"><MapPin size={16}/> {doc.loc}</p><hr/><div className="fee">Consultation fee <b>₹{doc.fee}</b></div><button className="primary" onClick={()=>M('book')}>Book an appointment <ArrowRight size={16}/></button></div></div></main>}
-{page==='admin'&&role==='ADMIN'&&<main className="inner admin-page"><div className="eyebrow">ADMIN WORKSPACE · POSTGRESQL</div><h1>Manage doctors</h1><p className="pageintro">Add trusted specialists to your directory. New profiles are saved to the database and published on the patient website.</p><div className="admin-layout"><form className="admin-form" onSubmit={addDoctor}><h2>Add a doctor</h2><label>Doctor name<input name="name" placeholder="Dr. Maya Sharma" required/></label><label>Specialty<select name="specialty" required><option value="">Choose a specialty</option>{['Cardiologist','Dermatologist','Pediatrician','Orthopedic','Neurologist','Dentist','General Physician','Ophthalmologist','Other'].map(s=><option key={s}>{s}</option>)}</select></label><div className="admin-fields"><label>Experience<input name="experience" placeholder="8 years experience" required/></label><label>Consultation fee (₹)<input name="fee" type="number" min="0" step="1" placeholder="700" required/></label></div><label>Clinic location<input name="location" placeholder="Indiranagar, Bengaluru" required/></label><label>Doctor photo <small>Choose a picture from your laptop (JPG, PNG, WebP or GIF, up to 10 MB)</small><input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e=>PhotoPreview(e.target.files?.[0]?URL.createObjectURL(e.target.files[0]):"")}/>{photoPreview&&<img className="photo-preview" src={photoPreview} alt="Selected doctor photo"/>}</label><label>About the doctor<textarea name="about" placeholder="Areas of focus and patient care approach" required/></label><button className="primary full">Add doctor to directory <ArrowRight size={16}/></button></form><section className="admin-directory"><div className="admin-dirhead"><div><h2>Doctor directory</h2><p>{doctorList.length} profiles</p></div><span className="tag">Live directory</span></div>{doctorList.map(d=><article className="admin-doctor" key={d.id}><img src={photo(d.img,100,100)}/><div><b>{d.name}</b><span>{d.spec} · ₹{d.fee}</span><small>{d.loc}</small></div><button type="button" onClick={()=>removeDoctor(d)} aria-label={`Remove ${d.name}`}>Remove</button></article>)}</section></div></main>}
-{page==='appointments'&&<main className="inner"><div className="eyebrow">YOUR CARE, ALL IN ONE PLACE</div><h1>My appointments</h1><p className="pageintro">Keep track of your upcoming visits and care history.</p>{!appts.length?<div className="empty"><CalendarDays size={36}/><h3>No appointments yet</h3><p>When you book a visit, it will show up here.</p><button className="primary" onClick={()=>P('doctors')}>Find a doctor <ArrowRight size={16}/></button></div>:<div className="appts">{appts.map(a=><div className="appt" key={a.id}><div className="apptdate"><b>{new Date(a.date+'T12:00:00').toLocaleDateString('en-US',{day:'2-digit'})}</b><small>{new Date(a.date+'T12:00:00').toLocaleDateString('en-US',{month:'short'})}</small></div><div className="apptdetails"><b>{a.doctor}</b><span>{a.spec} · ₹{a.fee}</span><small><CalendarDays size={14}/> {a.date} <Clock size={14}/> {a.time}</small></div><span className={'status '+a.status.toLowerCase()}>{a.status}</span>{a.status!=='Cancelled'&&<button className="cancel" onClick={async()=>{try{const r=await fetch(`http://localhost:8080/api/appointments/${a.id}/cancel`,{method:'PATCH',headers:{Authorization:`Bearer ${token}`}});if(!r.ok){if(r.status===401){Sign(false);Token('');localStorage.removeItem('mb-token')}msg('Could not cancel on the server');return}}catch{msg('Could not reach the server; cancellation was not saved');return}A(appts.map(x=>x.id===a.id?{...x,status:'Cancelled'}:x));msg('Appointment cancelled')}}>Cancel</button>}</div>)}</div>}</main>}
-{page==='about'&&<main className="inner about"><div className="eyebrow">A LITTLE ABOUT US</div><h1>Healthcare should feel human.</h1><p className="pageintro">MeddiBuddy brings trusted care closer to you. We make finding the right doctor and booking an appointment feel simple, so you can spend more time focusing on your health.</p><div className="aboutpoints"><span><ShieldCheck/> Carefully verified doctors</span><span><Heart/> Care that puts you first</span><span><CalendarCheck/> Booking on your schedule</span></div><button className="primary" onClick={()=>P('doctors')}>Meet our doctors <ArrowRight size={16}/></button></main>}{footer}
-{modal==='book'&&<div className="veil" onClick={()=>M('')}><div className="modal" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>M('')}><X/></button><div className="eyebrow">LET'S GET YOU THE CARE YOU NEED</div><h2>Book an appointment</h2><p className="modaldesc">with <b>{doc.name}</b> · {doc.spec}</p><form onSubmit={book}><label>Choose a date<input type="date" min={new Date().toISOString().split('T')[0]} value={date} onChange={e=>Dt(e.target.value)} required/></label><span className="fieldlabel">Available times</span><div className="slots">{slots.map(s=><button type="button" className={slot===s?'chosen':''} key={s} onClick={()=>Sl(s)}>{s}</button>)}</div><label>Reason for visit <textarea placeholder="How can we help? (optional)" value={reason} onChange={e=>R(e.target.value)}/></label><button className="primary full">Confirm appointment <ArrowRight size={16}/></button><small className="secure"><ShieldCheck size={14}/> Your information is private and secure</small></form></div></div>}
-{modal==='login'&&<div className="veil" onClick={()=>M('')}><div className="modal login" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>M('')}><X/></button><div className="brand mini"><i><Heart size={15} fill="white"/></i>meddi<span>buddy</span></div><h2>{signed?'Welcome back!':'Welcome to better care'}</h2><p className="modaldesc">{signed?`You are signed in as ${userName}.`:'Sign in to book and manage appointments.'}</p>{!signed?<form onSubmit={async e=>{e.preventDefault();AuthError('');const f=new FormData(e.currentTarget);try{const res=await fetch(`http://localhost:8080/api/auth/${register?'register':'login'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const data=await res.json();if(!res.ok)throw Error(data.error||'Could not sign in');localStorage.setItem('mb-token',data.token);localStorage.setItem('mb-name',data.name);localStorage.setItem('mb-role',data.role);Token(data.token);UserName(data.name);Role(data.role);Sign(true);M('');P(data.role==='ADMIN'?'admin':'home');msg(`Welcome, ${data.name}!`)}catch(err){AuthError(err.message==='Failed to fetch'?'Start the backend, then try again.':err.message)}}}>{register&&<label>Your name<input name="name" placeholder="Alex Morgan" required/></label>}<label>Email address<input name="email" type="email" placeholder="you@example.com" required/></label><label>Password<input name="password" type="password" placeholder="At least 8 characters" minLength="8" required/></label>{authError&&<small className="autherror">{authError}</small>}<button className="primary full">{register?'Create account':'Sign in'} <ArrowRight size={16}/></button><button type="button" className="authswitch" onClick={()=>{Register(!register);AuthError('')}}>{register?'Already registered? Sign in':'New here? Create a patient account'}</button><small className="secure">Passwords are protected with BCrypt.</small></form>:<><button className="primary full" onClick={()=>{M('');P('appointments')}}>View my appointments <ArrowRight size={16}/></button><button type="button" className="authswitch" onClick={logout}>Sign out</button></>}<p className="login-note">By continuing, you agree to our Terms of Service and Privacy Policy.</p></div></div>}{toast&&<div className="toast"><Check size={17}/>{toast}</div>}</>}
-createRoot(document.getElementById('root')).render(<App/>);
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowRight, CalendarDays, Check, Clock3, Heart, MapPin,
+  Menu, Search, ShieldCheck, Stethoscope, UserRound, X
+} from "lucide-react";
+import "./style.css";
 
+const API = (import.meta.env.VITE_API_URL || "http://localhost:8080").replace(/\/$/, "");
+const slots = ["09:00 AM", "10:30 AM", "12:00 PM", "02:00 PM", "03:30 PM", "05:00 PM"];
 
+const photo = (image, width = 720, height = 600) => {
+  if (image?.startsWith("/uploads/")) return `${API}${image}`;
+  if (image?.startsWith("http://") || image?.startsWith("https://")) return image;
+  return `https://images.unsplash.com/${image || "photo-1559839734-2b71ea197ec2"}?auto=format&fit=crop&w=${width}&h=${height}&q=84`;
+};
 
+function CountUp({ value }) {
+  const [shown, setShown] = useState(0);
 
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setShown(value);
+      return;
+    }
+    let frame;
+    const started = performance.now();
+    const animate = now => {
+      const progress = Math.min((now - started) / 700, 1);
+      setShown(Math.round(value * (1 - (1 - progress) ** 3)));
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
 
+  return <>{shown.toLocaleString()}</>;
+}
 
+function App() {
+  const [page, setPage] = useState("home");
+  const [query, setQuery] = useState("");
+  const [specialty, setSpecialty] = useState("All specialties");
+  const [doctors, setDoctors] = useState([]);
+  const [directory, setDirectory] = useState({ items: [], totalElements: 0, page: 0, totalPages: 0 });
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [directoryError, setDirectoryError] = useState("");
+  const [directoryPage, setDirectoryPage] = useState(0);
+  const [city, setCity] = useState("");
+  const [minFee, setMinFee] = useState("");
+  const [maxFee, setMaxFee] = useState("");
+  const [minExperience, setMinExperience] = useState("");
+  const [maxExperience, setMaxExperience] = useState("");
+  const [availableOn, setAvailableOn] = useState("");
+  const [sort, setSort] = useState("name");
+  const [stats, setStats] = useState(null);
+  const [statsError, setStatsError] = useState(false);
+  const [doctor, setDoctor] = useState(null);
+  const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [doctorError, setDoctorError] = useState("");
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [modal, setModal] = useState("");
+  const [register, setRegister] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [toast, setToast] = useState("");
+  const [date, setDate] = useState("");
+  const [slot, setSlot] = useState("");
+  const [rescheduleId, setRescheduleId] = useState(null);
+  const [reason, setReason] = useState("");
+  const [bookedSlots, setBookedSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsError, setSlotsError] = useState("");
+  const [token, setToken] = useState(() => localStorage.getItem("mb-token") || "");
+  const [name, setName] = useState(() => localStorage.getItem("mb-name") || "");
+  const [role, setRole] = useState(() => localStorage.getItem("mb-role") || "PATIENT");
+  const [appointments, setAppointments] = useState([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
+  const [appointmentsError, setAppointmentsError] = useState(false);
+  const [appointmentsRetry, setAppointmentsRetry] = useState(0);
 
+  const signed = Boolean(token);
 
+  useEffect(() => {
+    let active = true;
+    setLoadingDoctors(true);
+    fetch(`${API}/api/doctors`)
+      .then(async response => {
+        if (!response.ok) throw new Error("Could not load doctors");
+        return response.json();
+      })
+      .then(rows => {
+        if (!active) return;
+        setDoctors(rows.map(d => ({
+          id: d.id,
+          name: d.name,
+          specialty: d.specialty,
+          experience: d.experience,
+          fee: d.fee,
+          location: d.location,
+          image: d.image,
+          about: d.about
+        })));
+      })
+      .catch(() => {
+        if (active) setDoctorError("We could not reach the care directory.");
+      })
+      .finally(() => active && setLoadingDoctors(false));
+    return () => { active = false; };
+  }, []);
 
+  useEffect(() => {
+    let active = true;
+    setStatsError(false);
+    fetch(`${API}/api/public/stats`)
+      .then(response => {
+        if (!response.ok) throw new Error("Could not load directory statistics");
+        return response.json();
+      })
+      .then(data => active && setStats(data))
+      .catch(() => active && setStatsError(true));
+    return () => { active = false; };
+  }, []);
 
+  useEffect(() => {
+    if (page !== "doctors") return undefined;
+    let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      const params = new URLSearchParams({
+        q: query,
+        specialty: specialty === "All specialties" ? "" : specialty,
+        city,
+        minFee,
+        maxFee,
+        minExperience,
+        maxExperience,
+        availableOn,
+        sort,
+        page: String(directoryPage),
+        size: "9"
+      });
+      setDirectoryLoading(true);
+      setDirectoryError("");
+      fetch(`${API}/api/doctors/search?${params}`, { signal: controller.signal })
+        .then(async response => {
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.message || "Could not search doctors");
+          return data;
+        })
+        .then(data => active && setDirectory(data))
+        .catch(error => {
+          if (active && error.name !== "AbortError") setDirectoryError(error.message);
+        })
+        .finally(() => active && setDirectoryLoading(false));
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [page, query, specialty, city, minFee, maxFee, minExperience, maxExperience, availableOn, sort, directoryPage]);
 
+  useEffect(() => {
+    localStorage.removeItem("mb-appts");
+  }, []);
 
+  useEffect(() => {
+    if (!token) {
+      setAppointments([]);
+      setAppointmentsError(false);
+      setAppointmentsLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setAppointmentsLoading(true);
+    setAppointmentsError(false);
+    setAppointments([]);
+    fetch(`${API}/api/appointments/my`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Could not load appointments");
+        return data;
+      })
+      .then(rows => {
+        if (!active) return;
+        setAppointments(rows.map(a => ({
+          id: a.id,
+          reference: a.reference,
+          doctor: a.doctorName,
+          specialty: a.specialty,
+          date: a.appointmentDate,
+          time: a.appointmentTime,
+          fee: a.fee,
+          status: a.status === "CANCELLED" ? "Cancelled" : "Confirmed",
+          reason: a.reason
+        })));
+      })
+      .catch(() => active && setAppointmentsError(true))
+      .finally(() => active && setAppointmentsLoading(false));
+    return () => { active = false; };
+  }, [token, appointmentsRetry]);
 
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = event => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [mobileOpen]);
 
+  useEffect(() => {
+    if (!doctor || !date) {
+      setBookedSlots([]);
+      setSlotsError("");
+      return;
+    }
+    let active = true;
+    setLoadingSlots(true);
+    setSlotsError("");
+    fetch(`${API}/api/doctors/${doctor.id}/availability?date=${date}`)
+      .then(response => {
+        if (!response.ok) throw new Error("Could not check availability");
+        return response.json();
+      })
+      .then(data => active && setBookedSlots(data.bookedSlots || []))
+      .catch(() => {
+        if (!active) return;
+        setBookedSlots([]);
+        setSlotsError("Availability could not be loaded. Please retry.");
+      })
+      .finally(() => active && setLoadingSlots(false));
+    return () => { active = false; };
+  }, [doctor, date]);
 
+  function msg(message) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 3000);
+  }
 
+  function navigate(next) {
+    setPage(next);
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
+  function logout() {
+    ["mb-token", "mb-name", "mb-role", "mb-appts"].forEach(key => localStorage.removeItem(key));
+    setToken("");
+    setName("");
+    setRole("PATIENT");
+    setAppointments([]);
+    setModal("");
+    navigate("home");
+    msg("Signed out");
+  }
 
+  async function submitAuth(event) {
+    event.preventDefault();
+    setAuthError("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch(`${API}/api/auth/${register ? "register" : "login"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.get("name"),
+          email: form.get("email"),
+          password: form.get("password")
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not sign in");
+      localStorage.setItem("mb-token", data.token);
+      localStorage.setItem("mb-name", data.name);
+      localStorage.setItem("mb-role", data.role);
+      setToken(data.token);
+      setName(data.name);
+      setRole(data.role);
+      setModal("");
+      navigate(data.role === "ADMIN" ? "admin" : "home");
+      msg(`Welcome, ${data.name}`);
+    } catch (error) {
+      setAuthError(error.message === "Failed to fetch"
+        ? "The backend is not reachable."
+        : error.message);
+    }
+  }
+
+  async function book(event) {
+    event.preventDefault();
+    if (!signed) {
+      setModal("login");
+      return;
+    }
+    if (!date || !slot) {
+      msg("Choose a date and available time");
+      return;
+    }
+    try {
+      const response = await fetch(rescheduleId
+        ? `${API}/api/appointments/${rescheduleId}/reschedule`
+        : `${API}/api/appointments`, {
+        method: rescheduleId ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(rescheduleId
+          ? { date, time: slot }
+          : { doctorId: doctor.id, date, time: slot, reason })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Booking failed");
+      const updated = {
+        id: data.id,
+        reference: data.reference,
+        doctor: data.doctorName,
+        specialty: data.specialty,
+        date: data.appointmentDate,
+        time: data.appointmentTime,
+        fee: data.fee,
+        status: "Confirmed",
+        reason: data.reason
+      };
+      setAppointments(items => rescheduleId
+        ? items.map(item => item.id === data.id ? updated : item)
+        : [updated, ...items]);
+      setModal("");
+      setDate("");
+      setSlot("");
+      setReason("");
+      setRescheduleId(null);
+      navigate("appointments");
+      msg(rescheduleId ? "Appointment rescheduled" : "Appointment confirmed");
+    } catch (error) {
+      msg(error.message);
+      if (error.message.toLowerCase().includes("already") && doctor && date) {
+        setBookedSlots(items => [...items, slot]);
+      }
+    }
+  }
+
+  async function cancel(id) {
+    try {
+      const response = await fetch(`${API}/api/appointments/${id}/cancel`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) throw new Error("Could not cancel this appointment");
+      setAppointments(items => items.map(item =>
+        item.id === id ? { ...item, status: "Cancelled" } : item
+      ));
+      msg("Appointment cancelled");
+    } catch (error) {
+      msg(error.message);
+    }
+  }
+
+  async function addDoctor(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    try {
+      let image = "";
+      const file = fields.get("image");
+      if (file?.size) {
+        const upload = new FormData();
+        upload.append("file", file);
+        const uploadResponse = await fetch(`${API}/api/admin/uploads`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: upload
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok) throw new Error(uploadData.message || "Image upload failed");
+        image = uploadData.url;
+      }
+      const response = await fetch(`${API}/api/admin/doctors`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: fields.get("name"),
+          specialty: fields.get("specialty"),
+          experience: fields.get("experience"),
+          fee: Number(fields.get("fee")),
+          location: fields.get("location"),
+          image,
+          about: fields.get("about")
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not add doctor");
+      setDoctors(items => [...items, {
+        id: data.id, name: data.name, specialty: data.specialty,
+        experience: data.experience, fee: data.fee, location: data.location,
+        image: data.image, about: data.about
+      }]);
+      form.reset();
+      msg("Doctor added to the directory");
+    } catch (error) {
+      msg(error.message);
+    }
+  }
+
+  async function removeDoctor(id, doctorName) {
+    if (!window.confirm(`Remove ${doctorName}?`)) return;
+    try {
+      const response = await fetch(`${API}/api/admin/doctors/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) throw new Error("Could not remove doctor");
+      setDoctors(items => items.filter(item => item.id !== id));
+      msg("Doctor removed");
+    } catch (error) {
+      msg(error.message);
+    }
+  }
+
+  const specialties = ["All specialties", ...new Set(doctors.map(item => item.specialty).filter(Boolean))];
+
+  function openBooking(selected) {
+    setDoctor(selected);
+    setSlot("");
+    setDate("");
+    setReason("");
+    setRescheduleId(null);
+    setModal("book");
+  }
+
+  function openReschedule(appointment) {
+    const selected = doctors.find(item => item.name === appointment.doctor);
+    if (!selected) {
+      msg("Doctor details are not available. Please refresh and try again.");
+      return;
+    }
+    setDoctor(selected);
+    setRescheduleId(appointment.id);
+    setDate(appointment.date);
+    setSlot("");
+    setModal("book");
+  }
+
+  const doctorCard = item => (
+    <article className="doctor-card" key={item.id}>
+      <button className="doctor-photo" onClick={() => { setDoctor(item); navigate("profile"); }}>
+        <img src={photo(item.image, 620, 500)} alt={item.name} />
+        <span><ShieldCheck size={14} /> Doctor profile</span>
+      </button>
+      <div className="doctor-card-body">
+        <div className="doctor-card-top">
+          <span className="specialty-pill">{item.specialty}</span>
+          <span className="experience-label">{item.experience}</span>
+        </div>
+        <button className="doctor-name" onClick={() => { setDoctor(item); navigate("profile"); }}>
+          {item.name}
+        </button>
+        <p>{item.experience}</p>
+        <p className="location"><MapPin size={14} /> {item.location}</p>
+        <div className="doctor-card-foot">
+          <div><small>Consultation</small><strong>₹{item.fee}</strong></div>
+          <button className="button button-primary button-small" onClick={() => openBooking(item)}>
+            Book <ArrowRight size={15} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+
+  return (
+    <div className="app-shell">
+      <header className={`topbar${mobileOpen ? " menu-open" : ""}`}>
+        <button className="brand" onClick={() => navigate("home")} aria-label="MeddiBuddy home">
+          <span className="brand-mark"><Heart size={19} fill="currentColor" /></span>
+          <span>meddi<b>buddy</b></span>
+        </button>
+        <button className="menu-button" onClick={() => setMobileOpen(value => !value)}
+          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileOpen} aria-controls="mobile-navigation">
+          {mobileOpen ? <X /> : <Menu />}
+        </button>
+        <nav className="nav desktop-nav" aria-label="Primary navigation">
+          <button className={page === "home" ? "active" : ""} onClick={() => navigate("home")}>Overview</button>
+          <button className={page === "doctors" ? "active" : ""} onClick={() => navigate("doctors")}>Find care</button>
+          <button className={page === "appointments" ? "active" : ""} onClick={() => navigate("appointments")}>Appointments</button>
+          {role === "ADMIN" && <button className={page === "admin" ? "active" : ""} onClick={() => navigate("admin")}>Admin</button>}
+        </nav>
+        <div className="top-actions">
+          {signed ? (
+            <>
+              <button className="profile-button" onClick={() => setModal("login")}>
+                <UserRound size={16} /> {name?.split(" ")[0]}
+              </button>
+              <button className="button button-ghost" onClick={logout}>Sign out</button>
+            </>
+          ) : (
+            <>
+              <button className="text-button" onClick={() => { setRegister(false); setModal("login"); }}>Sign in</button>
+              <button className="button button-primary" onClick={() => { setRegister(true); setModal("login"); }}>
+                Create account <ArrowRight size={16} />
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+      {mobileOpen && <button className="mobile-nav-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />}
+      <nav className={`mobile-drawer${mobileOpen ? " open" : ""}`} id="mobile-navigation"
+        aria-label="Mobile navigation" aria-hidden={!mobileOpen} inert={!mobileOpen}>
+          <div className="drawer-heading">
+            <span>Menu</span>
+            <button className="drawer-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu"><X /></button>
+          </div>
+          <button className={page === "home" ? "active" : ""} onClick={() => navigate("home")}>Overview</button>
+          <button className={page === "doctors" ? "active" : ""} onClick={() => navigate("doctors")}>Find care</button>
+          <button className={page === "appointments" ? "active" : ""} onClick={() => navigate("appointments")}>Appointments</button>
+          {role === "ADMIN" && <button className={page === "admin" ? "active" : ""} onClick={() => navigate("admin")}>Admin</button>}
+          <div className="drawer-actions">
+            {signed ? <>
+              <button className="button button-ghost" onClick={() => { setModal("login"); setMobileOpen(false); }}>
+                <UserRound size={16} /> {name?.split(" ")[0]}
+              </button>
+              <button className="button button-primary" onClick={logout}>Sign out</button>
+            </> : <>
+              <button className="button button-ghost" onClick={() => { setRegister(false); setModal("login"); setMobileOpen(false); }}>Sign in</button>
+              <button className="button button-primary" onClick={() => { setRegister(true); setModal("login"); setMobileOpen(false); }}>
+                Create account <ArrowRight size={16} />
+              </button>
+            </>}
+          </div>
+      </nav>
+
+      {page === "home" && (
+        <main>
+          <section className="hero">
+            <div className="hero-copy">
+              <div className="eyebrow"><span /> Personal healthcare, simplified</div>
+              <h1>Your care,<br /><em>one step closer.</em></h1>
+              <p>Explore specialist profiles and reserve an appointment that fits your day.</p>
+              <div className="hero-actions">
+                <button className="button button-primary button-large" onClick={() => navigate("doctors")}>
+                  Find a specialist <ArrowRight size={18} />
+                </button>
+                <div className="care-proof">
+                  <div className="proof-avatars">
+                    {doctors.slice(0, 3).map(item => <img key={item.id} src={photo(item.image, 80, 80)} alt="" />)}
+                  </div>
+                  <span><strong>Clear choices</strong><small>Compare care profiles</small></span>
+                </div>
+              </div>
+            </div>
+            <div className="hero-visual">
+              <div className="visual-panel">
+                <img src="https://images.unsplash.com/photo-1551076805-e1869033e561?auto=format&fit=crop&w=900&q=86" alt="Doctor with patient" />
+              </div>
+              <button
+                className="floating-card booking-card"
+                type="button"
+                aria-label="Browse doctors and choose an available appointment time"
+                onClick={() => navigate("doctors")}
+              >
+                <span className="floating-icon"><CalendarDays size={20} /></span>
+                <div><strong>Next appointment</strong><small>Choose from live availability</small></div>
+                <Check size={18} aria-hidden="true" />
+              </button>
+              <div className="floating-card rating-card">
+                <strong><ShieldCheck size={22} /></strong>
+                <span>Book with clarity</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="care-search">
+            <div>
+              <small>SEARCH CARE</small>
+              <label>
+                <Search size={18} />
+                <input value={query} onChange={event => { setQuery(event.target.value); setDirectoryPage(0); }} placeholder="Name, specialty or location" />
+              </label>
+            </div>
+            <div>
+              <small>SPECIALTY</small>
+              <label>
+                <Stethoscope size={18} />
+                <select value={specialty} onChange={event => { setSpecialty(event.target.value); setDirectoryPage(0); }}>
+                  {specialties.map(item => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+            </div>
+            <button className="button button-primary" onClick={() => navigate("doctors")}>Search <ArrowRight size={16} /></button>
+          </section>
+
+          <section className="live-overview" aria-label="Live directory totals">
+            <div>
+              <strong>{stats ? <CountUp value={stats.doctorCount} /> : "—"}</strong>
+              <span>{statsError ? "Totals unavailable" : stats ? "specialists listed" : "Loading totals"}</span>
+            </div>
+            <i />
+            <div>
+              <strong>{stats ? <CountUp value={stats.specialtyCount} /> : "—"}</strong>
+              <span>{statsError ? "Totals unavailable" : stats ? "specialties represented" : "Loading totals"}</span>
+            </div>
+          </section>
+
+          <section className="quick-specialties" aria-label="Explore specialties">
+            <span>Explore by specialty</span>
+            {specialties.slice(1).map(item => (
+              <button key={item} onClick={() => { setSpecialty(item); setDirectoryPage(0); navigate("doctors"); }}>
+                {item} <ArrowRight size={13} />
+              </button>
+            ))}
+          </section>
+
+          <section className="content-section">
+            <div className="section-heading">
+              <div><span>FEATURED SPECIALISTS</span><h2>Explore specialist profiles</h2></div>
+              <button className="text-button" onClick={() => navigate("doctors")}>View all <ArrowRight size={16} /></button>
+            </div>
+            {loadingDoctors ? <div className="loading-grid">{[1,2,3].map(i => <div className="skeleton-card" key={i} />)}</div> :
+              doctorError ? <div className="state-card">{doctorError}</div> :
+              <div className="doctor-grid">{doctors.slice(0, 3).map(doctorCard)}</div>}
+          </section>
+        </main>
+      )}
+
+      {page === "doctors" && (
+        <main className="page-container">
+          <div className="page-heading">
+            <div><span>FIND THE RIGHT CARE</span><h1>Specialists near you</h1></div>
+            <p>Compare specialist profiles and choose an available appointment.</p>
+          </div>
+          <div className="directory-toolbar">
+            <label><Search size={18} /><input value={query} onChange={event => { setQuery(event.target.value); setDirectoryPage(0); }} placeholder="Doctor, specialty or clinic" /></label>
+            <select value={specialty} onChange={event => { setSpecialty(event.target.value); setDirectoryPage(0); }}>
+              {specialties.map(item => <option key={item}>{item}</option>)}
+            </select>
+          </div>
+          <div className="advanced-filters">
+            <label>City or area<input value={city} onChange={event => { setCity(event.target.value); setDirectoryPage(0); }} placeholder="e.g. Bengaluru" /></label>
+            <label>Minimum fee<input type="number" min="0" value={minFee} onChange={event => { setMinFee(event.target.value); setDirectoryPage(0); }} placeholder="₹" /></label>
+            <label>Maximum fee<input type="number" min="0" value={maxFee} onChange={event => { setMaxFee(event.target.value); setDirectoryPage(0); }} placeholder="₹" /></label>
+            <label>Experience from<input type="number" min="0" value={minExperience} onChange={event => { setMinExperience(event.target.value); setDirectoryPage(0); }} placeholder="Years" /></label>
+            <label>Experience to<input type="number" min="0" value={maxExperience} onChange={event => { setMaxExperience(event.target.value); setDirectoryPage(0); }} placeholder="Years" /></label>
+            <label>Available on<input type="date" min={new Date().toISOString().split("T")[0]} value={availableOn} onChange={event => { setAvailableOn(event.target.value); setDirectoryPage(0); }} /></label>
+            <label>Sort by<select value={sort} onChange={event => { setSort(event.target.value); setDirectoryPage(0); }}>
+              <option value="name">Name</option>
+              <option value="fee_asc">Lowest fee</option>
+              <option value="fee_desc">Highest fee</option>
+              <option value="experience_desc">Most experience</option>
+            </select></label>
+            <button className="clear-filters" onClick={() => {
+              setQuery("");
+              setSpecialty("All specialties");
+              setCity("");
+              setMinFee("");
+              setMaxFee("");
+              setMinExperience("");
+              setMaxExperience("");
+              setAvailableOn("");
+              setSort("name");
+              setDirectoryPage(0);
+            }}>Clear filters</button>
+          </div>
+          <div className="results-label">{directory.totalElements} specialist{directory.totalElements === 1 ? "" : "s"} found</div>
+          {directoryLoading ? <div className="loading-grid">{[1,2,3].map(i => <div className="skeleton-card" key={i} />)}</div> :
+            directoryError ? <div className="state-card">{directoryError}</div> :
+            directory.items.length ? <>
+              <div className="doctor-grid">{directory.items.map(doctorCard)}</div>
+              {directory.totalPages > 1 && <div className="pagination">
+                <button disabled={directoryPage === 0} onClick={() => setDirectoryPage(value => Math.max(0, value - 1))}>Previous</button>
+                <span>Page {directory.page + 1} of {directory.totalPages}</span>
+                <button disabled={directoryPage + 1 >= directory.totalPages} onClick={() => setDirectoryPage(value => value + 1)}>Next</button>
+              </div>}
+            </> : <div className="state-card"><Search size={28} /><h3>No matching specialists</h3><p>Try adjusting your filters.</p></div>}
+        </main>
+      )}
+
+      {page === "profile" && doctor && (
+        <main className="page-container profile-page">
+          <button className="back-button" onClick={() => navigate("doctors")}>← Back to specialists</button>
+          <article className="profile-panel">
+            <img src={photo(doctor.image, 620, 720)} alt={doctor.name} />
+            <div className="profile-details">
+              <span className="specialty-pill">{doctor.specialty}</span>
+              <h1>{doctor.name}</h1>
+              <p className="profile-meta">{doctor.experience}</p>
+              <p className="profile-about">{doctor.about}</p>
+              <p className="location"><MapPin size={17} /> {doctor.location}</p>
+              <div className="profile-footer">
+                <div><small>Consultation</small><strong>₹{doctor.fee}</strong></div>
+                <button className="button button-primary" onClick={() => openBooking(doctor)}>
+                  Choose appointment <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+          </article>
+        </main>
+      )}
+
+      {page === "appointments" && (
+        <main className="page-container">
+          <div className="page-heading">
+            <div><span>YOUR HEALTH JOURNEY</span><h1>Appointments</h1></div>
+            <p>Review upcoming visits and manage existing bookings.</p>
+          </div>
+          {!signed ? (
+            <div className="state-card">
+              <CalendarDays size={30} /><h3>Sign in to view appointments</h3>
+              <button className="button button-primary" onClick={() => { setRegister(false); setModal("login"); }}>Sign in</button>
+            </div>
+          ) : appointmentsLoading ? (
+            <div className="state-card" role="status" aria-live="polite">
+              <CalendarDays size={30} /><h3>Loading appointments</h3>
+              <p>Your appointment list is being refreshed.</p>
+            </div>
+          ) : appointmentsError ? (
+            <div className="state-card" role="alert">
+              <CalendarDays size={30} /><h3>Appointments unavailable</h3>
+              <p>We could not load your appointments. Check your connection and try again.</p>
+              <button className="button button-primary" onClick={() => setAppointmentsRetry(value => value + 1)}>Retry</button>
+            </div>
+          ) : appointments.length === 0 ? (
+            <div className="state-card">
+              <CalendarDays size={30} /><h3>No appointments yet</h3>
+              <p>Your confirmed visits will appear here.</p>
+              <button className="button button-primary" onClick={() => navigate("doctors")}>Find a specialist</button>
+            </div>
+          ) : (
+            <div className="appointment-list">
+              {appointments.map(item => (
+                <article className="appointment-row" key={item.id}>
+                  <div className="appointment-date">
+                    <strong>{new Date(`${item.date}T12:00:00`).toLocaleDateString("en-US", { day: "2-digit" })}</strong>
+                    <span>{new Date(`${item.date}T12:00:00`).toLocaleDateString("en-US", { month: "short" })}</span>
+                  </div>
+                  <div className="appointment-info">
+                    <strong>{item.doctor}</strong>
+                    {item.reference && <span className="booking-reference">Ref {item.reference}</span>}
+                    <span>{item.specialty} · ₹{item.fee}</span>
+                    <small><CalendarDays size={14} /> {item.date} <Clock3 size={14} /> {item.time}</small>
+                  </div>
+                  <span className={`status ${item.status.toLowerCase()}`}>{item.status}</span>
+                  {item.status !== "Cancelled" &&
+                    <>
+                      <button className="cancel-button" onClick={() => openReschedule(item)}>Reschedule</button>
+                      <button className="cancel-button" onClick={() => {
+                        if (window.confirm("Cancel this appointment?")) cancel(item.id);
+                      }}>Cancel</button>
+                    </>}
+                </article>
+              ))}
+            </div>
+          )}
+        </main>
+      )}
+
+      {page === "admin" && role === "ADMIN" && (
+        <main className="page-container admin-page">
+          <div className="page-heading">
+            <div><span>ADMIN WORKSPACE</span><h1>Manage care directory</h1></div>
+            <p>Add or remove specialists published to the patient website.</p>
+          </div>
+          <div className="admin-layout">
+            <form className="admin-form" onSubmit={addDoctor}>
+              <h2>Add specialist</h2>
+              <label>Name<input name="name" required placeholder="Dr. Maya Sharma" /></label>
+              <label>Specialty
+                <select name="specialty" required>
+                  <option value="">Choose specialty</option>
+                  {["Cardiologist","Dermatologist","Pediatrician","Orthopedic","Neurologist","Dentist","General Physician","Ophthalmologist","Other"].map(item => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+              <div className="form-grid">
+                <label>Experience<input name="experience" required placeholder="8 years" /></label>
+                <label>Fee (₹)<input name="fee" type="number" min="0" required placeholder="700" /></label>
+              </div>
+              <label>Location<input name="location" required placeholder="Indiranagar, Bengaluru" /></label>
+              <label>Profile photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" /></label>
+              <label>About<textarea name="about" required placeholder="Care approach and areas of focus" /></label>
+              <button className="button button-primary">Publish profile <ArrowRight size={16} /></button>
+            </form>
+            <section className="admin-directory">
+              <div className="admin-directory-heading"><h2>Directory</h2><span>{doctors.length} profiles</span></div>
+              {doctors.map(item => (
+                <article className="admin-row" key={item.id}>
+                  <img src={photo(item.image, 100, 100)} alt="" />
+                  <div><strong>{item.name}</strong><span>{item.specialty} · ₹{item.fee}</span></div>
+                  <button onClick={() => removeDoctor(item.id, item.name)}>Remove</button>
+                </article>
+              ))}
+            </section>
+          </div>
+        </main>
+      )}
+
+      <footer>
+        <button className="brand" onClick={() => navigate("home")}>
+          <span className="brand-mark"><Heart size={16} fill="currentColor" /></span>
+          <span>meddi<b>buddy</b></span>
+        </button>
+        <p>Thoughtful care, thoughtfully arranged.</p>
+        <span>© 2026 MeddiBuddy</span>
+      </footer>
+
+      {modal === "login" && (
+        <div className="modal-backdrop" onMouseDown={() => setModal("")}>
+          <div className="modal auth-modal" onMouseDown={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setModal("")}><X /></button>
+            <span className="modal-kicker">MEDDIBUDDY ACCOUNT</span>
+            <h2>{register ? "Create your account" : "Welcome back"}</h2>
+            {signed ? (
+              <div className="signed-view">
+                <p>You are signed in as <strong>{name}</strong>.</p>
+                <button className="button button-primary" onClick={() => { setModal(""); navigate("appointments"); }}>View appointments</button>
+                <button className="text-button" onClick={logout}>Sign out</button>
+              </div>
+            ) : (
+              <form onSubmit={submitAuth}>
+                {register && <label>Full name<input name="name" required placeholder="Alex Morgan" /></label>}
+                <label>Email address<input name="email" type="email" required placeholder="you@example.com" /></label>
+                <label>Password<input name="password" type="password" minLength="8" required placeholder="At least 8 characters" /></label>
+                {authError && <p className="form-error">{authError}</p>}
+                <button className="button button-primary button-large">
+                  {register ? "Create account" : "Sign in"} <ArrowRight size={16} />
+                </button>
+                <button type="button" className="auth-switch" onClick={() => { setRegister(value => !value); setAuthError(""); }}>
+                  {register ? "Already have an account? Sign in" : "New here? Create a patient account"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {modal === "book" && doctor && (
+        <div className="modal-backdrop" onMouseDown={() => setModal("")}>
+          <div className="modal booking-modal" onMouseDown={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setModal("")}><X /></button>
+            <span className="modal-kicker">RESERVE A VISIT</span>
+            <h2>{rescheduleId ? "Reschedule with" : "Book with"} {doctor.name}</h2>
+            <p className="modal-subtitle">{doctor.specialty} · ₹{doctor.fee}</p>
+            <form onSubmit={book}>
+              <label>Appointment date
+                <input type="date" min={new Date().toISOString().split("T")[0]} value={date}
+                  onChange={event => { setDate(event.target.value); setSlot(""); }} required />
+              </label>
+              <div className="slot-heading">
+                <span>Available times</span>
+                {loadingSlots && <small>Checking availability…</small>}
+              </div>
+              {slotsError && <p className="form-error">{slotsError}</p>}
+              <div className="slot-grid">
+                {slots.map(time => {
+                  const unavailable = bookedSlots.includes(time);
+                  return (
+                    <button type="button" key={time} disabled={unavailable || !date || loadingSlots || Boolean(slotsError)}
+                      className={slot === time ? "selected" : ""}
+                      onClick={() => setSlot(time)}>
+                      {time}
+                    </button>
+                  );
+                })}
+              </div>
+              {!rescheduleId && <label>Reason for visit <textarea value={reason} onChange={event => setReason(event.target.value)} placeholder="Optional" /></label>}
+              <button className="button button-primary button-large">
+                {rescheduleId ? "Save new appointment time" : "Confirm appointment"} <ArrowRight size={16} />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast"><Check size={17} /> {toast}</div>}
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<App />);

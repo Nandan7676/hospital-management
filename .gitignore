@@ -7,4 +7,5 @@ backend/data/
 *.log
 
 backend/uploads/
+backend/.env
 
